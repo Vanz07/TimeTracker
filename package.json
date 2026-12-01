@@ -1,0 +1,9 @@
+{
+  "name": "screen-time",
+  "private": true,
+  "description": "Only here so Node treats the .js files as ES modules when running the unit tests. No dependencies.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}
