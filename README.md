@@ -32,6 +32,10 @@ After editing the code, press the reload ↻ button on the extension's card.
 | `lib/storage.js` | Reading and writing `chrome.storage.local` |
 | `lib/categories.js` | The 12 categories and about 300 built-in sites |
 | `lib/aggregate.js` | Turns raw days into totals, per-hour bars, categories |
+| `lib/limits.js` | Blocking and Time Allowance rules (pure, tested) |
+| `lib/passcode.js`, `lib/dialog.js` | Passcode hashing; passcode and text dialogs |
+| `blocked/` | The "Time Limit" / "Blocked" page shown instead of a site |
+| `dashboard/views/` | Apps & Websites and Time Allowances pages |
 | `lib/ui.js` | Small DOM helpers shared by the pages |
 | `dashboard/` | The full "See All Activity" page, with `charts.js` for hand-drawn SVG charts |
 | `popup/` | The toolbar popup (today at a glance) |
@@ -53,6 +57,36 @@ it:
 Time pauses when another app is in front, after 2 minutes with no input
 (unless the tab is playing sound), when the screen locks, and when the computer
 sleeps.
+
+## Blocking and Time Allowances
+
+On the dashboard home page, **Limit Usage** has two entries:
+
+- **Apps & Websites:** an Allowed / Blocked list. Press **+** to block any
+  address, or **Select** to block or unblock several sites at once. Blocking a
+  site also blocks its subdomains.
+- **Time Allowances:** a daily allowance for single sites, whole categories, and
+  **All Others**, set with − / +. A site uses its own allowance first, then its
+  category's, then All Others. Everything resets at midnight.
+
+When an allowance runs out, the site is replaced by a **Time Limit** page with
+**One More Minute** (once per day) and **Ignore Limit for Today**.
+
+How it works:
+
+- The blocking itself uses Chrome's `declarativeNetRequest` rules
+  (`buildRules` in `lib/limits.js`). Chrome checks them on every page load,
+  even while the background worker sleeps.
+- The worker only rewrites the rules when something changes, and sets an alarm
+  for the moment the site you're on runs out.
+
+**Screen Time Passcode** (Settings) is optional:
+
+- It's needed to unblock a site, raise or remove an allowance, or ignore a
+  limit. Blocking a site or lowering a limit never asks for it.
+- Only a salted hash of it is stored.
+- It's a self-control lock, not real security: the extension can always be
+  removed in `chrome://extensions`.
 
 ## Develop
 

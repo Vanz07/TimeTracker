@@ -2,7 +2,8 @@
 // It only exists while it's open, so it costs no memory the rest of the time.
 
 import { el, siteIcon, flush, incognitoBanner, openPage, COLORS } from '../lib/ui.js';
-import { getDays, getOverrides } from '../lib/storage.js';
+import { getDays, getOverrides, getLimits, getEnforce } from '../lib/storage.js';
+import { usageByTarget, targetOf, remainingMs } from '../lib/limits.js';
 import { categoryOf, categoryInfo } from '../lib/categories.js';
 import { summarizeDay, ranked, segmentsFor } from '../lib/aggregate.js';
 import { dayKey, formatDuration, formatAxis } from '../lib/time.js';
@@ -14,8 +15,17 @@ const hourName = (h) => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { 
 async function render() {
   await flush(); // include the last few seconds
   const today = dayKey(Date.now());
-  const [records, overrides, banner] = await Promise.all([getDays([today]), getOverrides(), incognitoBanner()]);
+  const [records, overrides, banner, limits, enforce] = await Promise.all([
+    getDays([today]), getOverrides(), incognitoBanner(), getLimits(), getEnforce(today),
+  ]);
   const catOf = (d) => categoryOf(d, overrides);
+  // "12m left" for sites that have a Time Allowance.
+  const usage = usageByTarget(records[today], limits, catOf);
+  const leftText = (domain) => {
+    const left = remainingMs(targetOf(domain, limits, catOf), usage, limits, enforce, Date.now());
+    if (!Number.isFinite(left)) return null;
+    return left > 0 ? `${formatDuration(left)} left today` : 'Time limit reached';
+  };
   const s = summarizeDay(records[today], 'all', catOf);
   const incognitoMs = summarizeDay(records[today], 'incognito', catOf).total;
   const topCats = ranked(s.cats).slice(0, 3).map(([c]) => c);
@@ -47,6 +57,7 @@ async function render() {
             el('div', { class: 'usage-head' },
               el('span', { class: 'usage-name', text: domain }),
               el('span', { class: 'value', text: formatDuration(ms) })),
+            leftText(domain) ? el('div', { class: 'small muted', text: leftText(domain) }) : null,
             el('div', { class: 'usage-bar' },
               el('span', { style: `width:${Math.max(2, (ms / max) * 100)}%;background:${colorOfCat(catOf(domain))}` })))))
         : el('div', { class: 'row muted', text: 'Nothing yet today. Go browse!' })),

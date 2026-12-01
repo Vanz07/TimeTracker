@@ -2,7 +2,8 @@
 // how long data is kept, export and delete.
 
 import { el, siteIcon, openPage } from '../lib/ui.js';
-import { getOverrides, setOverride, getSettings, saveSettings, allKeys } from '../lib/storage.js';
+import { getOverrides, setOverride, getSettings, saveSettings, allKeys, getPasscode, setPasscode } from '../lib/storage.js';
+import { createPasscode, requirePasscode } from '../lib/dialog.js';
 import { CATEGORIES, categoryOf } from '../lib/categories.js';
 import { DAY_PREFIX } from '../lib/record.js';
 import { dayKey, formatDuration } from '../lib/time.js';
@@ -38,6 +39,35 @@ async function incognitoCard() {
         el('button', { class: 'link', text: 'Open',
           onclick: () => chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` }) }))),
   ];
+}
+
+// ---- Screen Time Passcode ----
+const passcodeBox = el('div');
+
+async function renderPasscode() {
+  const isOn = !!(await getPasscode());
+  const row = (label, onclick, cls = 'link') => el('div', { class: 'row' }, el('button', { class: cls, text: label, onclick }));
+  passcodeBox.replaceChildren(
+    el('div', { class: 'section-title' }, el('span', { text: 'Screen Time Passcode' })),
+    el('section', { class: 'card' },
+      isOn
+        ? [
+          row('Change Screen Time Passcode', async () => {
+            if ((await requirePasscode('Enter your current passcode.')) == null) return;
+            const next = await createPasscode();
+            if (next) { await setPasscode(next); renderPasscode(); }
+          }),
+          row('Turn Off Screen Time Passcode', async () => {
+            if ((await requirePasscode('Enter your passcode to turn it off.')) == null) return;
+            await setPasscode(null);
+            renderPasscode();
+          }, 'link danger'),
+        ]
+        : row('Use Screen Time Passcode', async () => {
+          const next = await createPasscode();
+          if (next) { await setPasscode(next); renderPasscode(); }
+        })),
+    el('div', { class: 'note', text: 'The passcode is needed to unblock websites, give yourself more time, or ignore a limit. Blocking and lowering limits never need it. It’s a self-control lock: removing the extension from chrome://extensions still works.' }));
 }
 
 // ---- Categories ----
@@ -138,11 +168,13 @@ async function init() {
     el('button', { class: 'link', text: '‹ Screen Time', style: 'font-size:17px;margin-bottom:14px', onclick: () => openPage('dashboard/dashboard.html') }),
     el('h1', { text: 'Settings' }),
     ...(await incognitoCard()),
+    passcodeBox,
     ...categoriesCard(),
     ...(await dataCard()),
     ...howCard(),
   ].filter(Boolean));
   renderList();
+  renderPasscode();
 }
 
 init();
