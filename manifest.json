@@ -5,7 +5,7 @@
   "description": "See where your browsing time goes. Lightweight and private: nothing leaves your computer.",
   "minimum_chrome_version": "120",
 
-  "permissions": ["tabs", "storage", "idle", "alarms", "favicon"],
+  "permissions": ["tabs", "storage", "idle", "alarms", "favicon", "declarativeNetRequest"],
 
   "incognito": "spanning",
 

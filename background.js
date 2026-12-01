@@ -32,8 +32,16 @@
 import { domainFromUrl } from './lib/domain.js';
 import { dayKey, addDays, splitByHour } from './lib/time.js';
 import { effectiveEnd } from './lib/tracker-core.js';
-import { addTime, addVisit, addPickup, addFirstUse, keysToPrune } from './lib/record.js';
-import { mutateDays, allKeys, getSettings } from './lib/storage.js';
+import { addTime, addVisit, addPickup, addFirstUse, keysToPrune, emptyDay } from './lib/record.js';
+import { mutateDays, allKeys, getSettings, getEnforce, saveEnforce, getPasscode } from './lib/storage.js';
+import { categoryOf, DOMAIN_MAP } from './lib/categories.js';
+import {
+  normalizeLimits, freshEnforce, inList, targetOf, usageByTarget, exhaustedTargets, remainingMs,
+  buildRules, ONE_MORE_MS,
+} from './lib/limits.js';
+import { verifyPasscode } from './lib/passcode.js';
+
+const BLOCK_PAGE = chrome.runtime.getURL('blocked/blocked.html');
 
 // After this many seconds without mouse/keyboard input, Chrome reports "idle"
 // and we stop counting (unless the tab is playing audio, e.g. a video).
@@ -134,7 +142,99 @@ async function refresh() {
       for (const [day, apply] of changes) apply(days[day]);
     });
   }
+
+  // 4. Blocking and Time Allowances. Don't count time on a page we just blocked.
+  const isStopped = await enforce(now, st);
+  if (st.cur && isStopped(st.cur.domain)) st.cur = null;
+
   await chrome.storage.session.set({ st });
+}
+
+// ---------------------------------------------------------------------------
+// BLOCKING AND TIME ALLOWANCES
+//
+// The actual blocking is done by Chrome itself, through declarativeNetRequest
+// rules (see buildRules in lib/limits.js). Chrome checks them on every page
+// load, even while this worker is asleep, so no time is lost and no RAM is used.
+// This function only (re)writes those rules when something changed, moves any
+// open tab on a blocked site to our friendly block page, and sets an alarm for
+// the moment the current site's allowance runs out.
+async function enforce(now, st) {
+  const day = dayKey(now);
+  const got = await chrome.storage.local.get(['blocked', 'limits', 'enforce', 'overrides', `d:${day}`]);
+  const blocked = got.blocked || [];
+  const limits = normalizeLimits(got.limits);
+  const enf = freshEnforce(day, got.enforce);
+  if (got.enforce && got.enforce.day !== day) await saveEnforce(enf); // midnight: start over
+
+  const overrides = got.overrides || {};
+  const catOf = (d) => categoryOf(d, overrides);
+  const rec = got[`d:${day}`] || emptyDay();
+  const usage = usageByTarget(rec, limits, catOf);
+  const exhausted = new Set(exhaustedTargets(usage, limits, enf, now));
+
+  // Every domain we know a category for, so category rules can list them.
+  const known = [...new Set([
+    ...Object.keys(DOMAIN_MAP), ...Object.keys(rec.sites), ...Object.keys(overrides), ...Object.keys(limits.sites),
+  ])];
+  const rules = buildRules({ blocked, exhausted: [...exhausted], limits, known, catOf });
+
+  // Only touch Chrome's rules when they actually changed.
+  const signature = JSON.stringify(rules);
+  if (signature !== st.ruleSig) {
+    const old = await chrome.declarativeNetRequest.getDynamicRules();
+    await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: old.map((r) => r.id), addRules: rules });
+    st.ruleSig = signature;
+  }
+
+  const reasonFor = (domain) => {
+    if (inList(domain, blocked)) return { kind: 'blocked' };
+    const target = targetOf(domain, limits, catOf);
+    if (target && exhausted.has(target)) return { kind: 'limit', target };
+    return null;
+  };
+  if (rules.length) await moveBlockedTabs(reasonFor);
+
+  // Wake up exactly when the site you're on runs out of time.
+  const target = st.cur ? targetOf(st.cur.domain, limits, catOf) : null;
+  const left = remainingMs(target, usage, limits, enf, now);
+  if (Number.isFinite(left) && left > 0) chrome.alarms.create('limit', { when: now + left + 1000 });
+  else chrome.alarms.clear('limit');
+
+  return (domain) => reasonFor(domain) != null;
+}
+
+/** Send every open tab that is on a blocked site to the block page. */
+async function moveBlockedTabs(reasonFor) {
+  for (const tab of await chrome.tabs.query({})) {
+    const url = tab.pendingUrl || tab.url;
+    const domain = domainFromUrl(url); // null for our own block page, so no loops
+    const reason = domain && reasonFor(domain);
+    if (!reason) continue;
+    const params = new URLSearchParams({ kind: reason.kind, site: domain, url });
+    if (reason.target) params.set('target', reason.target);
+    try {
+      await chrome.tabs.update(tab.id, { url: `${BLOCK_PAGE}?${params}` });
+    } catch {
+      // Chrome may refuse to open extension pages in incognito tabs. The site is
+      // still blocked by the rules; you'll just see Chrome's own block page there.
+    }
+  }
+}
+
+/** "One More Minute" and "Ignore Limit for Today" from the block page. */
+async function grant(msg) {
+  const now = Date.now();
+  const enf = await getEnforce(dayKey(now));
+  if (msg.type === 'oneMoreMinute') {
+    if (msg.target in enf.oneMore) return { ok: false, reason: 'One More Minute was already used today.' };
+    enf.oneMore[msg.target] = now + ONE_MORE_MS;
+  } else {
+    if (!(await verifyPasscode(msg.pin, await getPasscode()))) return { ok: false, reason: 'Wrong passcode.' };
+    if (!enf.ignored.includes(msg.target)) enf.ignored.push(msg.target);
+  }
+  await saveEnforce(enf);
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -158,13 +258,14 @@ ensureAlarms();
 
 chrome.tabs.onActivated.addListener(refreshSoon); // switched tab
 chrome.tabs.onUpdated.addListener((_tabId, info, tab) => {
-  // URL changed in the visible tab, or it started/stopped playing audio.
-  if (tab.active && ('url' in info || 'audible' in info)) refreshSoon();
+  // Any tab changed URL (it may be heading to a blocked site), or the visible
+  // tab started/stopped playing audio.
+  if ('url' in info || (tab.active && 'audible' in info)) refreshSoon();
 });
 chrome.windows.onFocusChanged.addListener(refreshSoon); // switched window or app
 chrome.idle.onStateChanged.addListener(refreshSoon); // went idle / locked / came back
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === 'tick') refreshSoon(); // checkpoint every minute
+  if (alarm.name === 'tick' || alarm.name === 'limit') refreshSoon(); // checkpoint / allowance ran out
   if (alarm.name === 'prune') schedule(prune);
 });
 chrome.runtime.onStartup.addListener(refreshSoon);
@@ -172,9 +273,22 @@ chrome.runtime.onInstalled.addListener(refreshSoon);
 
 // The popup and dashboard send {type: "flush"} when they open, so the numbers
 // they show include the last few seconds and not just the last minute's checkpoint.
+// Pages also send "flush" after changing blocks/allowances, so the new rules
+// are active before they navigate anywhere.
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg && msg.type === 'flush') {
     refreshSoon().then(() => sendResponse({ ok: true }));
     return true; // tells Chrome we'll answer asynchronously
   }
+  if (msg && (msg.type === 'oneMoreMinute' || msg.type === 'ignoreToday')) {
+    let result = { ok: false };
+    schedule(async () => { result = await grant(msg); });
+    refreshSoon().then(() => sendResponse(result)); // rules updated before we answer
+    return true;
+  }
+});
+
+// Blocked list, allowances or categories changed (from any page): rebuild rules.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && ('blocked' in changes || 'limits' in changes || 'overrides' in changes)) refreshSoon();
 });
