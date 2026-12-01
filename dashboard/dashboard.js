@@ -5,8 +5,14 @@
 // render(). It's the same idea React uses, done by hand in ~350 lines.
 
 import { el, siteIcon, categoryIcon, segmented, flush, incognitoBanner, openPage, COLORS } from '../lib/ui.js';
-import { getDays, getOverrides, setOverride } from '../lib/storage.js';
-import { CATEGORIES, categoryInfo, categoryOf } from '../lib/categories.js';
+import { getDays, getOverrides, setOverride, getBlocked, getLimits, getEnforce } from '../lib/storage.js';
+import { CATEGORIES, categoryInfo, categoryOf, candidates } from '../lib/categories.js';
+import {
+  usageByTarget, allTargets, inList, targetOf, stepUp, stepDown, formatAllowance, remainingMs, DEFAULT_ALLOWANCE,
+} from '../lib/limits.js';
+import { appsTile, allowanceTile, stepper, setAllowance, blockSites, unblockSites } from './limits-ui.js';
+import { websitesView } from './views/websites.js';
+import { allowancesView, manageView } from './views/allowances.js';
 import { summarizeDay, combine, ranked, segmentsFor, percentChange } from '../lib/aggregate.js';
 import { dayKey, addDays, dayRange, parseDayKey, weekStartKey, localeFirstDay, formatDuration, formatAxis } from '../lib/time.js';
 import { renderBars, timeScale, countScale, disposeCharts } from './charts.js';
@@ -66,6 +72,39 @@ function periodTitle() {
 }
 
 // ---------------------------------------------------------------------------
+// Pages are addressed by the part of the URL after "#", so the browser's Back
+// button works and other pages can link straight to one:
+//   #                    home
+//   #site=youtube.com    one website
+//   #websites            Apps & Websites
+//   #allowances          Time Allowances
+//   #allowances/manage   Manage Categories
+
+function route() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (h.startsWith('site=')) return { name: 'site', site: h.slice(5) };
+  if (h === 'websites') return { name: 'websites' };
+  if (h === 'allowances') return { name: 'allowances' };
+  if (h === 'allowances/manage') return { name: 'manage' };
+  return { name: 'home' };
+}
+
+const PAGE_NAMES = { '': 'Screen Time', websites: 'Apps & Websites', allowances: 'Time Allowances' };
+let previousHash = '';
+window.addEventListener('hashchange', (e) => {
+  previousHash = new URL(e.oldURL).hash.slice(1);
+  window.scrollTo(0, 0);
+  render();
+});
+
+/** "‹ Screen Time" link back to the page you came from (or `fallback`). */
+function backLink(fallback, fallbackName) {
+  const target = previousHash in PAGE_NAMES && previousHash !== location.hash.slice(1) ? previousHash : fallback;
+  const name = PAGE_NAMES[target] || fallbackName;
+  return el('button', { class: 'link back', text: `‹ ${name}`, onclick: () => { location.hash = target; } });
+}
+
+// ---------------------------------------------------------------------------
 // Rendering
 
 let renderToken = 0;
@@ -77,8 +116,12 @@ async function render() {
   const len = periodLength();
   const keys = dayRange(state.anchor, len);
   const prevKeys = dayRange(addDays(state.anchor, -len), len);
-  const [records, overrides, banner] = await Promise.all([
-    getDays([...prevKeys, ...keys]), getOverrides(), incognitoBanner(),
+  const r = route();
+  state.site = r.name === 'site' ? r.site : null;
+
+  const [records, todayRecords, overrides, banner, blocked, limits, enforce] = await Promise.all([
+    getDays([...prevKeys, ...keys]), getDays([today()]), getOverrides(), incognitoBanner(),
+    getBlocked(), getLimits(), getEnforce(today()),
   ]);
   if (token !== renderToken) return; // a newer render started while we waited
 
@@ -90,9 +133,18 @@ async function render() {
   const summarize = (k) => summarizeDay(records[k], state.filter, catOf, state.site);
   const days = keys.map((k) => ({ key: k, s: summarize(k) }));
   const prevDays = prevKeys.map((k) => ({ key: k, s: summarize(k) }));
+  // Time used today per allowance (always all windows, like the real limits).
+  const usage = usageByTarget(todayRecords[today()], limits, catOf);
 
-  const ctx = { keys, days, prevDays, catOf, overrides, banner };
-  const page = state.site ? siteView(ctx) : mainView(ctx);
+  const ctx = { keys, days, prevDays, catOf, overrides, banner, blocked, limits, enforce, usage };
+  const shared = { blocked, limits, usage, catOf, rerender: render };
+  let page;
+  if (r.name === 'websites') page = await websitesView({ ...shared, backLink: backLink('', 'Screen Time') });
+  else if (r.name === 'allowances') page = allowancesView({ ...shared, backLink: backLink('', 'Screen Time') });
+  else if (r.name === 'manage') page = await manageView({ ...shared, backLink: backLink('allowances', 'Time Allowances') });
+  else if (r.name === 'site') page = siteView(ctx);
+  else page = mainView(ctx);
+  if (token !== renderToken) return;
 
   disposeCharts(app);
   app.replaceChildren(...page.filter(Boolean)); // drop optional parts that are null
@@ -231,7 +283,7 @@ function mostUsedCard(ctx, stats) {
     ? usageRow({ icon: categoryIcon(key), name: categoryInfo(key).name, ms, max, color: colorOfCat(key) })
     : usageRow({
       icon: siteIcon(key), name: key, ms, max, color: colorOfCat(ctx.catOf(key)),
-      onclick: () => { update({ site: key }); window.scrollTo(0, 0); },
+      onclick: () => { location.hash = `site=${encodeURIComponent(key)}`; },
     })));
 
   return [
@@ -290,6 +342,26 @@ function pickupsCard(ctx, stats) {
   ];
 }
 
+/** The two rows from the iPhone Screen Time home page that open the limit pages. */
+function limitUsageCard(ctx) {
+  const nBlocked = ctx.blocked.length;
+  const nAllowances = allTargets(ctx.limits).length;
+  const navRow = (icon, title, sub, hash) => el('div', { class: 'row clickable', onclick: () => { location.hash = hash; } },
+    icon,
+    el('div', { class: 'grow' },
+      el('div', { text: title }),
+      el('div', { class: 'small muted', text: sub })),
+    el('span', { class: 'chevron', text: '›' }));
+  return [
+    el('div', { class: 'section-title' }, el('span', { text: 'Limit Usage' })),
+    el('section', { class: 'card', style: '--sep-inset:58px' },
+      navRow(appsTile(), 'Apps & Websites',
+        nBlocked ? `${nBlocked} website${nBlocked === 1 ? '' : 's'} blocked` : 'Nothing blocked', 'websites'),
+      navRow(allowanceTile(), 'Time Allowances',
+        nAllowances ? `${nAllowances} allowance${nAllowances === 1 ? '' : 's'}` : 'Off', 'allowances')),
+  ];
+}
+
 function mainView(ctx) {
   const stats = periodStats(ctx);
   return [
@@ -297,6 +369,7 @@ function mainView(ctx) {
     ctx.banner,
     periodNav(),
     usageCard(ctx, stats),
+    ...limitUsageCard(ctx),
     ...mostUsedCard(ctx, stats),
     ...pickupsCard(ctx, stats),
     el('footer', { class: 'foot' },
@@ -328,7 +401,7 @@ function siteView(ctx) {
   }, CATEGORIES.map((c) => el('option', { value: c.id, selected: c.id === cat, text: `${c.icon}  ${c.name}` })));
 
   return [
-    el('button', { class: 'link back', text: '‹ Screen Time', onclick: () => update({ site: null }) }),
+    backLink('', 'Screen Time'),
     el('header', { class: 'site-head' },
       siteIcon(domain, 64),
       el('div', {},
@@ -350,6 +423,58 @@ function siteView(ctx) {
       el('div', { class: 'row' },
         el('span', { class: 'grow', text: 'Total time' }),
         el('span', { class: 'value', text: formatDuration(stats.period.total) }))),
+    ...siteLimits(ctx, domain),
+  ];
+}
+
+/** "Limits" section on a site's page: its own allowance, and Block / Unblock. */
+function siteLimits(ctx, domain) {
+  const own = ctx.limits.sites[domain] ?? null;
+  const target = targetOf(domain, ctx.limits, ctx.catOf);
+  const left = remainingMs(target, ctx.usage, ctx.limits, ctx.enforce, Date.now());
+  const isBlocked = inList(domain, ctx.blocked);
+
+  let allowanceRow;
+  if (own != null) {
+    allowanceRow = el('div', { class: 'row' },
+      el('div', { class: 'grow' },
+        el('div', { text: 'Time Allowance' }),
+        el('div', { class: 'small muted', text: `${formatAllowance(own)} · ${formatDuration(left)} left today` })),
+      stepper({
+        label: `Allowance for ${domain}`,
+        plusDisabled: stepUp(own) == null,
+        minusDisabled: stepDown(own) === own,
+        onMinus: async () => { if (await setAllowance('site', domain, stepDown(own))) render(); },
+        onPlus: async () => { if (await setAllowance('site', domain, stepUp(own))) render(); },
+      }));
+  } else {
+    // No allowance of its own; it may still count toward its category or All Others.
+    const via = target && target.startsWith('cat:') ? `${categoryInfo(target.slice(4)).name} allowance`
+      : target === 'others' ? 'All Others allowance' : null;
+    allowanceRow = el('div', { class: 'row' },
+      el('div', { class: 'grow' },
+        el('div', { text: 'Time Allowance' }),
+        el('div', { class: 'small muted', text: via ? `Uses the ${via} · ${formatDuration(left)} left today` : 'None' })),
+      el('button', { class: 'link', text: 'Add', onclick: async () => { await setAllowance('site', domain, DEFAULT_ALLOWANCE); render(); } }));
+  }
+
+  return [
+    el('div', { class: 'section-title' }, el('span', { text: 'Limits' })),
+    el('section', { class: 'card' },
+      allowanceRow,
+      own != null ? el('div', { class: 'row' },
+        el('button', { class: 'link', text: 'Remove Time Allowance',
+          onclick: async () => { if (await setAllowance('site', domain, null)) render(); } })) : null,
+      el('div', { class: 'row' },
+        isBlocked
+          ? el('button', { class: 'link', text: 'Unblock Website',
+            onclick: async () => {
+              // The Blocked list may hold a parent domain ("google.com" blocks "mail.google.com").
+              const entries = ctx.blocked.filter((d) => candidates(domain).includes(d));
+              if (await unblockSites(entries)) render();
+            } })
+          : el('button', { class: 'link danger', text: 'Block Website',
+            onclick: async () => { await blockSites([domain]); render(); } }))),
   ];
 }
 
@@ -360,7 +485,12 @@ let pending = null;
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   clearTimeout(pending);
-  pending = setTimeout(render, 400);
+  pending = setTimeout(() => {
+    // Don't redraw under your fingers while you type in a search box or a dialog is open.
+    const busy = document.querySelector('dialog[open]')
+      || (document.activeElement && ['INPUT', 'SELECT'].includes(document.activeElement.tagName));
+    if (!busy) render();
+  }, 400);
 });
 
 // Roll over to the new day/week if the page stays open past midnight.

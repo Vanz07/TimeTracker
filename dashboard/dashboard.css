@@ -127,6 +127,164 @@ h1 {
 }
 .cat-select option { color: var(--text); background: var(--card); }
 
+/* ---- Apps & Websites / Time Allowances pages ---- */
+.top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+  margin-bottom: 12px;
+}
+.top-row .back { margin: 0; }
+.pill-btn {
+  border: 0;
+  background: var(--card);
+  border-radius: 999px;
+  padding: 7px 16px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+.pill-btn:hover { background: var(--fill); }
+
+.hero {
+  padding: 20px 20px 4px;
+  margin-bottom: 16px;
+}
+.hero h2 { font-size: 26px; margin: 14px 0 4px; }
+.hero > p { margin: 0 0 16px; font-size: 16px; }
+.hero .hero-row {
+  margin: 0 -20px;
+  padding: 12px 20px;
+  border-top: 0.5px solid var(--sep);
+}
+.icon-stack { display: flex; gap: 4px; }
+.icon-stack > * { width: 26px; height: 26px; padding: 4px; font-size: 14px; }
+
+.big-seg { margin-bottom: 4px; }
+.big-seg button { padding: 9px 0; font-size: 15px; }
+
+.letter {
+  margin: 18px 16px 6px;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text2);
+}
+
+.check, .tick {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+}
+.check { border: 1.5px solid var(--text3); }
+.check.on { background: var(--blue); border-color: var(--blue); }
+.tick { color: var(--blue); font-size: 17px; }
+
+/* Search bar and "+" pinned to the bottom, like iOS */
+.bar-spacer { height: 84px; }
+.bottom-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  width: min(608px, calc(100vw - 32px));
+  display: flex;
+  gap: 10px;
+  z-index: 5;
+}
+.bar-field {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--card);
+  border-radius: 999px;
+  padding: 0 16px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+  font-size: 20px;
+}
+.bar-search {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  padding: 13px 0;
+  outline: none;
+}
+.bar-plus, .bar-action {
+  border: 0;
+  cursor: pointer;
+  background: var(--card);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+}
+.bar-plus { width: 50px; height: 50px; border-radius: 50%; font-size: 28px; line-height: 1; }
+.bar-plus:hover, .pill-btn:hover { filter: brightness(0.97); }
+.bar-action {
+  flex: 1;
+  border-radius: 999px;
+  padding: 14px;
+  font-weight: 600;
+  font-size: 16px;
+  color: var(--blue);
+}
+.bar-action.danger-bg:not(:disabled) { background: var(--red); color: #fff; }
+.bar-action:disabled { color: var(--text3); cursor: default; }
+
+/* − | + stepper */
+.stepper {
+  flex: none;
+  display: flex;
+  align-items: center;
+  background: var(--seg-bg);
+  border-radius: 999px;
+}
+.stepper button {
+  border: 0;
+  background: none;
+  width: 46px;
+  height: 34px;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 999px;
+}
+.stepper button:hover:not(:disabled) { background: var(--fill); }
+.stepper button:disabled { color: var(--text3); cursor: default; }
+.stepper-sep { width: 1px; height: 18px; background: var(--sep); }
+.allowance-row { min-height: 64px; }
+
+.remove-btn {
+  border: 0;
+  background: var(--red);
+  color: #fff;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.footnote { color: var(--text2); font-size: 13px; margin: 8px 16px 0; }
+.page-title { margin: 4px 0 6px; }
+.danger { color: var(--red); }
+.search {
+  width: 100%;
+  font: inherit;
+  color: var(--text);
+  background: var(--seg-bg);
+  border: 0;
+  border-radius: 10px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  outline-color: var(--blue);
+}
+
 .foot {
   text-align: center;
   margin-top: 28px;

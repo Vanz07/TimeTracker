@@ -44,6 +44,8 @@ function fakeData() {
     store[DAY_PREFIX + day] = rec;
   }
   store.overrides = { 'leetcode.com': 'education' };
+  store.blocked = ['x.com', 'reddit.com'];
+  store.limits = { sites: { 'youtube.com': 60 * 60_000, 'instagram.com': 40 * 60_000 }, cats: {}, others: null };
   return store;
 }
 
@@ -84,6 +86,11 @@ globalThis.chrome = {
     onChanged: { addListener() {} },
   },
   extension: { isAllowedIncognitoAccess: async () => incognitoAllowed },
-  tabs: { create: async ({ url }) => { location.href = url.replace(/\/(dashboard|settings|popup)\/\1\.html/, '/dev/$1.html'); } },
+  declarativeNetRequest: { getDynamicRules: async () => [], updateDynamicRules: async () => {} },
+  tabs: {
+    create: async ({ url }) => { location.href = url.replace(/\/(dashboard|settings|popup|blocked)\/\1\.html/, '/dev/$1.html'); },
+    getCurrent: async () => ({ id: 1 }),
+    update: async () => {},
+  },
   windows: { create: async () => {} },
 };
