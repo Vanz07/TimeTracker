@@ -1,0 +1,36 @@
+.page { max-width: 640px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 34px; font-weight: 700; margin: 0 0 6px; }
+.lead { color: var(--text2); margin: 0 0 8px; }
+
+.search {
+  width: 100%;
+  font: inherit;
+  color: var(--text);
+  background: var(--seg-bg);
+  border: 0;
+  border-radius: 10px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  outline-color: var(--blue);
+}
+
+select.inline {
+  font: inherit;
+  color: var(--blue);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-align: right;
+  max-width: 55%;
+}
+select.inline option { color: var(--text); background: var(--card); }
+
+.custom-dot {
+  width: 7px; height: 7px; border-radius: 50%; background: var(--blue); flex: none;
+}
+.danger { color: var(--red); }
+.status-on { color: var(--green); font-weight: 600; }
+.status-off { color: var(--red); font-weight: 600; }
+.note { padding: 8px 16px 0; font-size: 13px; color: var(--text2); }
+.how p { margin: 0 0 8px; }
+.how p:last-child { margin: 0; }
