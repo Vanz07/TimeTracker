@@ -5,7 +5,8 @@
 //   python -m http.server 8123
 //   open http://localhost:8123/dev/dashboard.html   (also popup.html, settings.html)
 //
-// Add ?incognito=off to the URL to see the "incognito not allowed" banner.
+// Add ?incognito=off to the URL to see the "incognito not allowed" banner,
+// and ?today=full to fill all of today with data (handy for screenshots).
 // The real extension never loads this file.
 
 import { emptyDay, addTime, addVisit, addPickup, addFirstUse, DAY_PREFIX } from '../lib/record.js';
@@ -13,6 +14,7 @@ import { dayKey, addDays } from '../lib/time.js';
 
 // Small seeded random generator, so the fake data is the same on every reload.
 let seed = 7;
+const fullToday = new URLSearchParams(location.search).get('today') === 'full';
 const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
 const SITES = [
@@ -28,7 +30,7 @@ function fakeData() {
   for (let back = 13; back >= 0; back--) {
     const day = addDays(today, -back);
     const rec = emptyDay();
-    const lastHour = back === 0 ? nowHour : 23;
+    const lastHour = back === 0 && !fullToday ? nowHour : 23;
     for (let h = 8; h <= lastHour; h++) {
       if (rand() < 0.25) continue;
       addPickup(rec, h);

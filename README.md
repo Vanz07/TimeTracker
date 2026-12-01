@@ -1,101 +1,157 @@
-# Screen Time for Chrome
+# TimeTracker: Screen Time for Chrome
 
-A lightweight Chrome extension that tracks how long you spend on each website,
-groups sites into categories, and shows it in a dashboard laid out like
-Apple's Screen Time. It also tracks incognito windows if you allow it.
-Everything stays on your computer.
+A lightweight Chrome extension that shows where your browsing time goes,
+laid out like the Screen Time screen on iPhone. It also lets you block websites
+and set daily time allowances.
 
-- Plain JavaScript, HTML and CSS. No frameworks, no npm packages, no build step.
-- No content scripts: nothing is injected into the pages you visit.
-- The background worker sleeps whenever nothing is happening.
+- Tracks time per website and per category, including **incognito** windows.
+- Daily and weekly charts, Most Used sites, pickups.
+- **Block** websites and set **Time Allowances** for sites, categories or everything else.
+- Plain JavaScript, HTML and CSS: **no frameworks, no npm packages, no build step**.
+- **Private:** all data stays in your Chrome profile. Nothing is sent anywhere.
+
+<p align="center">
+  <img src="docs/screenshots/dashboard.png" width="380" alt="Dashboard, light mode">
+  <img src="docs/screenshots/dashboard-dark.png" width="380" alt="Dashboard, dark mode">
+</p>
+
+## Features
+
+### Activity
+- **Week and Day views** with stacked bar charts. The top 3 categories are coloured, and a dashed line marks the daily average.
+- **Daily average** compared with last week.
+- **Most Used** websites or categories. Click a site for its own chart, visit count and category.
+- **Pickups** (coming back to Chrome) and **First Used After Pickup**.
+- An **All / Normal / Incognito** filter.
+- A toolbar **popup** with today at a glance.
+- Light and dark mode follow your system.
+
+### Limit Usage
+| Apps & Websites | Time Allowances |
+|---|---|
+| <img src="docs/screenshots/apps-and-websites.png" width="360" alt="Apps & Websites"> | <img src="docs/screenshots/time-allowances.png" width="360" alt="Time Allowances"> |
+
+- **Apps & Websites:** Allowed and Blocked lists, A–Z, with search.
+  - **+** blocks any address.
+  - **Select** blocks or unblocks several sites at once.
+  - Blocking a site also blocks its subdomains.
+- **Time Allowances:** a daily allowance with − / + for a single website, a
+  whole category (Social, Entertainment, …) or **All Others**.
+  - A site uses its own allowance first, then its category's, then All Others.
+  - Allowances reset at midnight.
+- **Time Limit page:** when an allowance runs out, the site is replaced by this
+  page, with **One More Minute** (once a day) and **Ignore Limit for Today**.
+- **Screen Time Passcode** (optional, 4 digits):
+  - Needed to unblock a site, give yourself more time, or ignore a limit.
+  - Blocking a site or lowering a limit never needs it.
+
+<p align="center">
+  <img src="docs/screenshots/time-limit.png" width="380" alt="Time Limit page">
+  <img src="docs/screenshots/popup.png" width="250" alt="Toolbar popup">
+</p>
+
+### Categories
+About 300 popular websites come pre-sorted into 12 categories. Any site can be
+moved to a different category from its page or from Settings, and the change
+applies to past days too.
 
 ## Install
 
-1. Open `chrome://extensions` and turn on **Developer mode** (top right).
-2. Click **Load unpacked** and pick this folder.
-3. Click **Details** on "Screen Time" and turn on **Allow in Incognito** to
-   track incognito windows too.
-4. Pin the extension (puzzle-piece icon) so its popup is one click away.
+TimeTracker isn't on the Chrome Web Store. Load it as an unpacked extension:
 
-After editing the code, press the reload ↻ button on the extension's card.
+1. Download this repository: **Code → Download ZIP** and unzip it, or `git clone` it.
+2. Open `chrome://extensions` and turn on **Developer mode** (top right).
+3. Click **Load unpacked** and select the project folder (the one that contains `manifest.json`).
+4. Optional, to track incognito windows:
+   1. Click **Details** on TimeTracker.
+   2. Turn on **Allow in Incognito**.
+5. Pin it from the puzzle-piece menu so the popup is one click away.
 
-## Project map
+Works in Chrome 120+, and should work in other Chromium browsers (Edge, Brave).
 
-| File | What it does |
-|------|--------------|
-| `manifest.json` | Tells Chrome what the extension is: permissions, worker, popup, incognito mode |
-| `background.js` | The tracking engine (service worker). Start reading here |
-| `lib/domain.js` | URL → site name (`https://www.youtube.com/x` → `youtube.com`) |
-| `lib/time.js` | Day keys, splitting time across hours and midnight, formatting |
-| `lib/tracker-core.js` | The sleep/suspend guard |
-| `lib/record.js` | Shape of one day's data and the functions that update it |
-| `lib/storage.js` | Reading and writing `chrome.storage.local` |
-| `lib/categories.js` | The 12 categories and about 300 built-in sites |
-| `lib/aggregate.js` | Turns raw days into totals, per-hour bars, categories |
-| `lib/limits.js` | Blocking and Time Allowance rules (pure, tested) |
-| `lib/passcode.js`, `lib/dialog.js` | Passcode hashing; passcode and text dialogs |
-| `blocked/` | The "Time Limit" / "Blocked" page shown instead of a site |
-| `dashboard/views/` | Apps & Websites and Time Allowances pages |
-| `lib/ui.js` | Small DOM helpers shared by the pages |
-| `dashboard/` | The full "See All Activity" page, with `charts.js` for hand-drawn SVG charts |
-| `popup/` | The toolbar popup (today at a glance) |
-| `settings/` | Category editor, retention, export, delete |
-| `tests/` | Unit tests for the pure functions |
-| `dev/` | Preview the pages with fake data in a normal tab (not used by the extension) |
+## How it works
 
-## How tracking works
+**Tracking.**
+- A Manifest V3 **service worker** (`background.js`) keeps one *current session*: a site, whether it's incognito, and a start time.
+- Chrome wakes the worker on events: switching tabs, a URL change, focus moving to or from Chrome, going idle, and a 1-minute alarm.
+- On each event the worker adds `now − start` to that site, split per hour, and starts a new session.
+- Between events the worker is asleep and uses no memory.
 
-The background worker keeps one "current session" (`site`, `incognito`,
-`start`) in `chrome.storage.session`. When something happens (a tab switch, a
-URL change, Chrome gaining or losing focus, going idle, or the 1-minute alarm)
-it:
+**Time pauses** when:
+- another app is in front;
+- there's no mouse or keyboard input for 2 minutes, unless the tab is playing sound (so videos still count);
+- the screen is locked;
+- the computer sleeps.
 
-1. adds `now - start` to that site in today's record (split per hour),
-2. checks what is in front of you now (focused window → active tab), and
-3. starts a new session from `now`.
+**Blocking.**
+- Blocks and used-up allowances become Chrome `declarativeNetRequest` rules (`buildRules` in `lib/limits.js`).
+- Chrome checks these rules on every page load, even while the worker sleeps.
+- When a site's allowance is about to run out, the worker sets an alarm for that moment, rewrites the rules, and moves the tab to the Time Limit page.
 
-Time pauses when another app is in front, after 2 minutes with no input
-(unless the tab is playing sound), when the screen locks, and when the computer
-sleeps.
+**Lightweight by design.**
+- No content scripts: nothing is injected into the pages you visit.
+- No libraries: the charts are about 150 lines of hand-written SVG.
+- Site icons come from Chrome's own favicon cache, with no network requests.
 
-## Blocking and Time Allowances
+### Permissions
 
-On the dashboard home page, **Limit Usage** has two entries:
+| Permission | Why |
+|---|---|
+| `tabs` | Read the active tab's address to know which site you're on |
+| `storage` | Save your history and settings locally |
+| `idle` | Pause when you're away or the screen is locked |
+| `alarms` | The 1-minute checkpoint and the allowance timer |
+| `favicon` | Show site icons from Chrome's cache |
+| `declarativeNetRequest` | Block websites and sites that are out of time |
 
-- **Apps & Websites:** an Allowed / Blocked list. Press **+** to block any
-  address, or **Select** to block or unblock several sites at once. Blocking a
-  site also blocks its subdomains.
-- **Time Allowances:** a daily allowance for single sites, whole categories, and
-  **All Others**, set with − / +. A site uses its own allowance first, then its
-  category's, then All Others. Everything resets at midnight.
+## Project structure
 
-When an allowance runs out, the site is replaced by a **Time Limit** page with
-**One More Minute** (once per day) and **Ignore Limit for Today**.
-
-How it works:
-
-- The blocking itself uses Chrome's `declarativeNetRequest` rules
-  (`buildRules` in `lib/limits.js`). Chrome checks them on every page load,
-  even while the background worker sleeps.
-- The worker only rewrites the rules when something changes, and sets an alarm
-  for the moment the site you're on runs out.
-
-**Screen Time Passcode** (Settings) is optional:
-
-- It's needed to unblock a site, raise or remove an allowance, or ignore a
-  limit. Blocking a site or lowering a limit never asks for it.
-- Only a salted hash of it is stored.
-- It's a self-control lock, not real security: the extension can always be
-  removed in `chrome://extensions`.
-
-## Develop
-
-```sh
-npm test                      # or: node --test   (Node 20+, no packages needed)
-python -m http.server 8123    # then open http://localhost:8123/dev/dashboard.html
+```
+manifest.json          Extension config (Manifest V3)
+background.js          Tracking engine and enforcement (service worker)
+lib/
+  domain.js            URL → site name (www.youtube.com/watch → youtube.com)
+  time.js              Day keys, splitting time per hour and across midnight
+  tracker-core.js      Sleep/suspend guard
+  record.js            Shape of one day's data
+  storage.js           chrome.storage.local helpers
+  categories.js        12 categories and the built-in site list
+  aggregate.js         Raw days → totals, per-hour bars, categories
+  limits.js            Blocking and Time Allowance rules
+  passcode.js          Salted SHA-256 passcode hashing
+  dialog.js, ui.js     Passcode/text dialogs, DOM helpers
+dashboard/             Full Screen Time page, SVG charts, limit pages (views/)
+popup/                 Toolbar popup
+blocked/               "Time Limit" / "Blocked" page
+settings/              Categories, passcode, retention, export, delete
+tests/                 Unit tests (node --test)
+dev/                   Preview the pages with fake data (not used by the extension)
 ```
 
-To watch the tracker work, open `chrome://extensions` → Screen Time →
-**service worker** link. In that console, run
-`chrome.storage.session.get('st')` to see the current session, and
-`chrome.storage.local.get(null)` to see all stored data.
+## Development
+
+```sh
+node --test                    # unit tests (Node 20+; no packages to install)
+python -m http.server 8123     # then open http://localhost:8123/dev/dashboard.html
+```
+
+- **Dev preview:** `dev/` swaps the `chrome.*` APIs for an in-memory fake with two weeks of sample data, so the UI can be worked on in a normal tab.
+  - `?today=full` fills all of today with data.
+  - `?incognito=off` shows the incognito banner.
+- **After editing:** press ↻ on the extension's card in `chrome://extensions`.
+- **Debugging:** click **service worker** on that card to open the background
+  console. There:
+  - `await chrome.storage.session.get('st')` shows the current session;
+  - `await chrome.storage.local.get(null)` shows all stored data.
+
+## Limitations
+
+- The passcode is a self-control lock, not real security. Anyone at the computer
+  can remove the extension in `chrome://extensions`.
+- In incognito tabs Chrome may refuse to show the extension's own Time Limit
+  page. The site is still blocked, but you see Chrome's built-in
+  "blocked by an extension" page instead.
+- Allowances are applied within about 30 seconds of running out, which is how
+  precise Chrome's alarms are.
+- Only top-level pages are blocked, so a blocked site embedded inside another
+  page (for example a YouTube video on a blog) still plays.
