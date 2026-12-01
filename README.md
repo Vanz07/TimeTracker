@@ -59,9 +59,12 @@ applies to past days too.
 
 TimeTracker isn't on the Chrome Web Store. Load it as an unpacked extension:
 
-1. Download this repository: **Code → Download ZIP** and unzip it, or `git clone` it.
+1. Download **`TimeTracker-v1.0.0.zip`** from the
+   [latest release](https://github.com/Vanz07/TimeTracker/releases/latest) and unzip it.
+   (Or `git clone` this repository.)
 2. Open `chrome://extensions` and turn on **Developer mode** (top right).
-3. Click **Load unpacked** and select the project folder (the one that contains `manifest.json`).
+3. Click **Load unpacked** and select the unzipped `TimeTracker` folder (the one that contains `manifest.json`).
+   Keep the folder: Chrome loads the extension from it each time it starts.
 4. Optional, to track incognito windows:
    1. Click **Details** on TimeTracker.
    2. Turn on **Allow in Incognito**.
