@@ -1,4 +1,4 @@
-# Screen Time for Chrome
+﻿# Screen Time for Chrome
 
 A lightweight Chrome extension that tracks how long you spend on each website,
 groups sites into categories, and shows it in a dashboard laid out like
@@ -17,7 +17,7 @@ Everything stays on your computer.
    track incognito windows too.
 4. Pin the extension (puzzle-piece icon) so its popup is one click away.
 
-After editing the code, press the reload ↻ button on the extension's card.
+After editing the code, press the reload â†» button on the extension's card.
 
 ## Project map
 
@@ -25,12 +25,12 @@ After editing the code, press the reload ↻ button on the extension's card.
 |------|--------------|
 | `manifest.json` | Tells Chrome what the extension is: permissions, worker, popup, incognito mode |
 | `background.js` | The tracking engine (service worker). Start reading here |
-| `lib/domain.js` | URL → site name (`https://www.youtube.com/x` → `youtube.com`) |
+| `lib/domain.js` | URL â†’ site name (`https://www.youtube.com/x` â†’ `youtube.com`) |
 | `lib/time.js` | Day keys, splitting time across hours and midnight, formatting |
 | `lib/tracker-core.js` | The sleep/suspend guard |
 | `lib/record.js` | Shape of one day's data and the functions that update it |
 | `lib/storage.js` | Reading and writing `chrome.storage.local` |
-| `lib/categories.js` | The 12 categories and about 250 built-in sites |
+| `lib/categories.js` | The 12 categories and about 300 built-in sites |
 | `lib/aggregate.js` | Turns raw days into totals, per-hour bars, categories |
 | `lib/ui.js` | Small DOM helpers shared by the pages |
 | `dashboard/` | The full "See All Activity" page, with `charts.js` for hand-drawn SVG charts |
@@ -47,7 +47,7 @@ URL change, Chrome gaining or losing focus, going idle, or the 1-minute alarm)
 it:
 
 1. adds `now - start` to that site in today's record (split per hour),
-2. checks what is in front of you now (focused window → active tab), and
+2. checks what is in front of you now (focused window â†’ active tab), and
 3. starts a new session from `now`.
 
 Time pauses when another app is in front, after 2 minutes with no input
@@ -61,7 +61,7 @@ npm test                      # or: node --test   (Node 20+, no packages needed)
 python -m http.server 8123    # then open http://localhost:8123/dev/dashboard.html
 ```
 
-To watch the tracker work, open `chrome://extensions` → Screen Time →
+To watch the tracker work, open `chrome://extensions` â†’ Screen Time â†’
 **service worker** link. In that console, run
 `chrome.storage.session.get('st')` to see the current session, and
 `chrome.storage.local.get(null)` to see all stored data.
