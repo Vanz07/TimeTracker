@@ -144,8 +144,14 @@ async function refresh() {
   }
 
   // 4. Blocking and Time Allowances. Don't count time on a page we just blocked.
-  const isStopped = await enforce(now, st);
-  if (st.cur && isStopped(st.cur.domain)) st.cur = null;
+  //    If this fails (e.g. Chrome hasn't granted the rules permission yet),
+  //    keep tracking anyway: losing your time data would be worse.
+  try {
+    const isStopped = await enforce(now, st);
+    if (st.cur && isStopped(st.cur.domain)) st.cur = null;
+  } catch (err) {
+    console.error('[screen-time] blocking is not active:', err);
+  }
 
   await chrome.storage.session.set({ st });
 }

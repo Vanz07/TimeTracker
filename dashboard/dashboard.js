@@ -4,7 +4,7 @@
 // the page from the state. Every button just changes `state` and calls
 // render(). It's the same idea React uses, done by hand in ~350 lines.
 
-import { el, siteIcon, categoryIcon, segmented, flush, incognitoBanner, openPage, COLORS } from '../lib/ui.js';
+import { el, siteIcon, categoryIcon, segmented, flush, incognitoBanner, blockingBanner, openPage, COLORS } from '../lib/ui.js';
 import { getDays, getOverrides, setOverride, getBlocked, getLimits, getEnforce } from '../lib/storage.js';
 import { CATEGORIES, categoryInfo, categoryOf, candidates } from '../lib/categories.js';
 import {
@@ -366,6 +366,7 @@ function mainView(ctx) {
   const stats = periodStats(ctx);
   return [
     ...header(),
+    blockingBanner(),
     ctx.banner,
     periodNav(),
     usageCard(ctx, stats),
