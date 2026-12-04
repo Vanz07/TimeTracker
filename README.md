@@ -7,6 +7,7 @@ and set daily time allowances.
 - Tracks time per website and per category, including **incognito** windows.
 - Daily and weekly charts, Most Used sites, pickups.
 - **Block** websites and set **Time Allowances** for sites, categories or everything else.
+- **Timers:** a timer starts when you open a chosen site. When it runs out, an alarm rings (your own MP3 if you like) and the site is blocked for a cool-down.
 - Plain JavaScript, HTML and CSS: **no frameworks, no npm packages, no build step**.
 - **Private:** all data stays in your Chrome profile. Nothing is sent anywhere.
 
@@ -50,6 +51,24 @@ and set daily time allowances.
   <img src="docs/screenshots/popup.png" width="250" alt="Toolbar popup">
 </p>
 
+### Timers
+| Timers | Timer finished |
+|---|---|
+| <img src="docs/screenshots/timers.png" width="360" alt="Timers page"> | <img src="docs/screenshots/timer-finished.png" width="360" alt="Your 20 min timer has finished"> |
+
+- Pick websites and give each a **timer** and a **cool-down** with − / +.
+- The timer starts by itself when you open the site (subdomains included).
+- It keeps counting if you switch away, but it only **goes off while you're
+  looking at that site**, so two alarms never ring at once.
+- When it goes off:
+  - an alarm rings until you press **Stop Alarm** (or close the tab, or 5 minutes pass);
+  - the site is blocked like a blocked website, with **"Your 20 min timer has finished"**;
+  - after the cool-down, the site opens again and your next visit starts a new timer.
+- **Alarm sound:** a built-in chime, or **Choose Your Own Sound…** to use any
+  MP3 / audio file (up to 20 MB, stored on your computer only).
+- With a passcode set, removing a timer, making it longer, shortening a
+  cool-down or **End Cool-down** need the passcode.
+
 ### Categories
 About 300 popular websites come pre-sorted into 12 categories. Any site can be
 moved to a different category from its page or from Settings, and the change
@@ -59,7 +78,7 @@ applies to past days too.
 
 TimeTracker isn't on the Chrome Web Store. Load it as an unpacked extension:
 
-1. Download **`TimeTracker-v1.0.0.zip`** from the
+1. Download **`TimeTracker-v1.1.0.zip`** from the
    [latest release](https://github.com/Vanz07/TimeTracker/releases/latest) and unzip it.
    (Or `git clone` this repository.)
 2. Open `chrome://extensions` and turn on **Developer mode** (top right).
@@ -90,6 +109,13 @@ Works in Chrome 120+, and should work in other Chromium browsers (Edge, Brave).
 - Blocks and used-up allowances become Chrome `declarativeNetRequest` rules (`buildRules` in `lib/limits.js`).
 - Chrome checks these rules on every page load, even while the worker sleeps.
 - When a site's allowance is about to run out, the worker sets an alarm for that moment, rewrites the rules, and moves the tab to the Time Limit page.
+- Timers (`lib/timers.js`) work the same way: a site that's cooling down gets a block rule, and the worker wakes up exactly when a timer or cool-down ends.
+
+**The alarm sound.** A service worker can't play audio, so when a timer goes
+off the worker opens an invisible *offscreen document* (`offscreen/alarm.html`)
+that plays the sound, and closes it to stop. Your own sound file is kept in the
+extension's IndexedDB (`lib/sound-store.js`); the default chime is generated
+with the Web Audio API, so no audio file ships with the extension.
 
 **Lightweight by design.**
 - No content scripts: nothing is injected into the pages you visit.
@@ -103,9 +129,10 @@ Works in Chrome 120+, and should work in other Chromium browsers (Edge, Brave).
 | `tabs` | Read the active tab's address to know which site you're on |
 | `storage` | Save your history and settings locally |
 | `idle` | Pause when you're away or the screen is locked |
-| `alarms` | The 1-minute checkpoint and the allowance timer |
+| `alarms` | The 1-minute checkpoint, allowances and timers |
 | `favicon` | Show site icons from Chrome's cache |
 | `declarativeNetRequest` | Block websites and sites that are out of time |
+| `offscreen` | Play the alarm sound when a timer finishes |
 
 ## Project structure
 
@@ -121,11 +148,15 @@ lib/
   categories.js        12 categories and the built-in site list
   aggregate.js         Raw days → totals, per-hour bars, categories
   limits.js            Blocking and Time Allowance rules
+  timers.js            Site Timer rules
+  sound-store.js       Your alarm sound (IndexedDB)
+  alarm-sound.js       Plays your sound or the generated chime
   passcode.js          Salted SHA-256 passcode hashing
   dialog.js, ui.js     Passcode/text dialogs, DOM helpers
 dashboard/             Full Screen Time page, SVG charts, limit pages (views/)
 popup/                 Toolbar popup
-blocked/               "Time Limit" / "Blocked" page
+blocked/               "Blocked" / "Time Limit" / "Timer finished" page
+offscreen/             Invisible page that plays the timer alarm
 settings/              Categories, passcode, retention, export, delete
 tests/                 Unit tests (node --test)
 dev/                   Preview the pages with fake data (not used by the extension)
@@ -154,7 +185,9 @@ python -m http.server 8123     # then open http://localhost:8123/dev/dashboard.h
 - In incognito tabs Chrome may refuse to show the extension's own Time Limit
   page. The site is still blocked, but you see Chrome's built-in
   "blocked by an extension" page instead.
-- Allowances are applied within about 30 seconds of running out, which is how
-  precise Chrome's alarms are.
+- Allowances and timers are applied within about 30 seconds of running out,
+  which is how precise Chrome's alarms are.
+- When you're not touching the mouse or keyboard for 2 minutes and the tab is
+  silent, you count as away, so a timer that ends then rings when you're back.
 - Only top-level pages are blocked, so a blocked site embedded inside another
   page (for example a YouTube video on a blog) still plays.

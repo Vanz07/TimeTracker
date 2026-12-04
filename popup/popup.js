@@ -2,7 +2,8 @@
 // It only exists while it's open, so it costs no memory the rest of the time.
 
 import { el, siteIcon, flush, incognitoBanner, openPage, COLORS } from '../lib/ui.js';
-import { getDays, getOverrides, getLimits, getEnforce } from '../lib/storage.js';
+import { getDays, getOverrides, getLimits, getEnforce, getTimers, getTimerState } from '../lib/storage.js';
+import { timerFor, formatTimer } from '../lib/timers.js';
 import { usageByTarget, targetOf, remainingMs } from '../lib/limits.js';
 import { categoryOf, categoryInfo } from '../lib/categories.js';
 import { summarizeDay, ranked, segmentsFor } from '../lib/aggregate.js';
@@ -15,16 +16,20 @@ const hourName = (h) => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { 
 async function render() {
   await flush(); // include the last few seconds
   const today = dayKey(Date.now());
-  const [records, overrides, banner, limits, enforce] = await Promise.all([
-    getDays([today]), getOverrides(), incognitoBanner(), getLimits(), getEnforce(today),
+  const [records, overrides, banner, limits, enforce, timers, timerState] = await Promise.all([
+    getDays([today]), getOverrides(), incognitoBanner(), getLimits(), getEnforce(today), getTimers(), getTimerState(),
   ]);
   const catOf = (d) => categoryOf(d, overrides);
   // "12m left" for sites that have a Time Allowance.
   const usage = usageByTarget(records[today], limits, catOf);
+  // ...and "⏱ 8 min left" for sites whose timer is running.
   const leftText = (domain) => {
+    const parts = [];
+    const t = timerState[timerFor(domain, timers)];
+    if (t && t.coolUntil == null && t.endsAt > Date.now()) parts.push(`⏱ ${formatTimer(t.endsAt - Date.now())} left`);
     const left = remainingMs(targetOf(domain, limits, catOf), usage, limits, enforce, Date.now());
-    if (!Number.isFinite(left)) return null;
-    return left > 0 ? `${formatDuration(left)} left today` : 'Time limit reached';
+    if (Number.isFinite(left)) parts.push(left > 0 ? `${formatDuration(left)} left today` : 'Time limit reached');
+    return parts.length ? parts.join(' · ') : null;
   };
   const s = summarizeDay(records[today], 'all', catOf);
   const incognitoMs = summarizeDay(records[today], 'incognito', catOf).total;

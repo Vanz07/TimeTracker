@@ -1,0 +1,12 @@
+<!doctype html>
+<!-- An invisible page that only exists while a timer alarm is ringing.
+     The background worker can't play sound, so it opens this page
+     (chrome.offscreen) to ring, and closes it to stop. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Timer alarm</title>
+  <script type="module" src="alarm.js"></script>
+</head>
+<body></body>
+</html>

@@ -40,8 +40,11 @@ import {
   buildRules, ONE_MORE_MS,
 } from './lib/limits.js';
 import { verifyPasscode } from './lib/passcode.js';
+import { advance, coolingDown, nextWake, endCooldown, timerFor } from './lib/timers.js';
 
 const BLOCK_PAGE = chrome.runtime.getURL('blocked/blocked.html');
+const ALARM_PAGE = 'offscreen/alarm.html';
+const ALARM_MAX_MS = 5 * 60_000; // a ringing alarm stops by itself after 5 minutes
 
 // After this many seconds without mouse/keyboard input, Chrome reports "idle"
 // and we stop counting (unless the tab is playing audio, e.g. a video).
@@ -167,7 +170,7 @@ async function refresh() {
 // the moment the current site's allowance runs out.
 async function enforce(now, st) {
   const day = dayKey(now);
-  const got = await chrome.storage.local.get(['blocked', 'limits', 'enforce', 'overrides', `d:${day}`]);
+  const got = await chrome.storage.local.get(['blocked', 'limits', 'enforce', 'overrides', 'timers', 'timerState', `d:${day}`]);
   const blocked = got.blocked || [];
   const limits = normalizeLimits(got.limits);
   const enf = freshEnforce(day, got.enforce);
@@ -183,7 +186,14 @@ async function enforce(now, st) {
   const known = [...new Set([
     ...Object.keys(DOMAIN_MAP), ...Object.keys(rec.sites), ...Object.keys(overrides), ...Object.keys(limits.sites),
   ])];
-  const rules = buildRules({ blocked, exhausted: [...exhausted], limits, known, catOf });
+  // Site Timers: start the one for the site you're viewing, or ring it if its time is up.
+  const timers = got.timers || {};
+  const { state: timerState, fired } = advance(got.timerState, timers, now, st.cur ? st.cur.domain : null);
+  if (JSON.stringify(timerState) !== JSON.stringify(got.timerState || {})) await chrome.storage.local.set({ timerState });
+  const cooling = coolingDown(timerState, now);
+  if (fired) await startAlarm();
+
+  const rules = buildRules({ blocked, exhausted: [...exhausted], limits, known, catOf, timerBlocked: cooling });
 
   // Only touch Chrome's rules when they actually changed.
   const signature = JSON.stringify(rules);
@@ -195,6 +205,11 @@ async function enforce(now, st) {
 
   const reasonFor = (domain) => {
     if (inList(domain, blocked)) return { kind: 'blocked' };
+    const timerKey = timerFor(domain, timers);
+    if (timerKey && cooling.includes(timerKey)) {
+      const s = timerState[timerKey];
+      return { kind: 'timer', target: timerKey, extra: { ms: s.ms, until: s.coolUntil } };
+    }
     const target = targetOf(domain, limits, catOf);
     if (target && exhausted.has(target)) return { kind: 'limit', target };
     return null;
@@ -206,6 +221,11 @@ async function enforce(now, st) {
   const left = remainingMs(target, usage, limits, enf, now);
   if (Number.isFinite(left) && left > 0) chrome.alarms.create('limit', { when: now + left + 1000 });
   else chrome.alarms.clear('limit');
+
+  // ...and when the next timer ends or a cool-down is over.
+  const wake = nextWake(timerState, now);
+  if (wake) chrome.alarms.create('timer', { when: wake + 500 });
+  else chrome.alarms.clear('timer');
 
   return (domain) => reasonFor(domain) != null;
 }
@@ -219,6 +239,7 @@ async function moveBlockedTabs(reasonFor) {
     if (!reason) continue;
     const params = new URLSearchParams({ kind: reason.kind, site: domain, url });
     if (reason.target) params.set('target', reason.target);
+    for (const [k, v] of Object.entries(reason.extra || {})) params.set(k, v);
     try {
       await chrome.tabs.update(tab.id, { url: `${BLOCK_PAGE}?${params}` });
     } catch {
@@ -226,6 +247,40 @@ async function moveBlockedTabs(reasonFor) {
       // still blocked by the rules; you'll just see Chrome's own block page there.
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// THE TIMER ALARM
+// A service worker can't play sound, so we open an invisible "offscreen"
+// page that plays it (offscreen/alarm.html), and close it to stop. It only
+// exists while ringing.
+async function isRinging() {
+  const pages = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
+  return pages.length > 0;
+}
+
+async function startAlarm() {
+  if (await isRinging()) return;
+  await chrome.offscreen.createDocument({
+    url: ALARM_PAGE,
+    reasons: ['AUDIO_PLAYBACK'],
+    justification: 'Plays the alarm when a site timer finishes.',
+  });
+  chrome.alarms.create('alarm-off', { when: Date.now() + ALARM_MAX_MS });
+}
+
+async function stopAlarm() {
+  chrome.alarms.clear('alarm-off');
+  if (await isRinging()) await chrome.offscreen.closeDocument();
+}
+
+/** "End Cool-down" from the block page (asks for the passcode if one is set). */
+async function endTimerCooldown(msg) {
+  if (!(await verifyPasscode(msg.pin, await getPasscode()))) return { ok: false, reason: 'Wrong passcode.' };
+  const { timerState = {} } = await chrome.storage.local.get('timerState');
+  await chrome.storage.local.set({ timerState: endCooldown(timerState, msg.target) });
+  await stopAlarm();
+  return { ok: true };
 }
 
 /** "One More Minute" and "Ignore Limit for Today" from the block page. */
@@ -271,7 +326,8 @@ chrome.tabs.onUpdated.addListener((_tabId, info, tab) => {
 chrome.windows.onFocusChanged.addListener(refreshSoon); // switched window or app
 chrome.idle.onStateChanged.addListener(refreshSoon); // went idle / locked / came back
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === 'tick' || alarm.name === 'limit') refreshSoon(); // checkpoint / allowance ran out
+  if (alarm.name === 'tick' || alarm.name === 'limit' || alarm.name === 'timer') refreshSoon(); // checkpoint / time ran out
+  if (alarm.name === 'alarm-off') stopAlarm();
   if (alarm.name === 'prune') schedule(prune);
 });
 chrome.runtime.onStartup.addListener(refreshSoon);
@@ -286,9 +342,17 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     refreshSoon().then(() => sendResponse({ ok: true }));
     return true; // tells Chrome we'll answer asynchronously
   }
-  if (msg && (msg.type === 'oneMoreMinute' || msg.type === 'ignoreToday')) {
+  if (msg && msg.type === 'stopAlarm') {
+    stopAlarm().then(() => sendResponse({ ok: true }));
+    return true;
+  }
+  if (msg && msg.type === 'alarmStatus') {
+    isRinging().then((ringing) => sendResponse({ ringing }));
+    return true;
+  }
+  if (msg && (msg.type === 'oneMoreMinute' || msg.type === 'ignoreToday' || msg.type === 'endCooldown')) {
     let result = { ok: false };
-    schedule(async () => { result = await grant(msg); });
+    schedule(async () => { result = msg.type === 'endCooldown' ? await endTimerCooldown(msg) : await grant(msg); });
     refreshSoon().then(() => sendResponse(result)); // rules updated before we answer
     return true;
   }
@@ -296,5 +360,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
 // Blocked list, allowances or categories changed (from any page): rebuild rules.
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && ('blocked' in changes || 'limits' in changes || 'overrides' in changes)) refreshSoon();
+  if (area === 'local' && ['blocked', 'limits', 'overrides', 'timers'].some((k) => k in changes)) refreshSoon();
+});
+
+// Closing the "timer finished" tab also silences the alarm.
+chrome.tabs.onRemoved.addListener(async () => {
+  if (!(await isRinging())) return;
+  const tabs = await chrome.tabs.query({});
+  if (!tabs.some((t) => (t.url || '').startsWith(`${BLOCK_PAGE}?kind=timer`))) stopAlarm();
 });

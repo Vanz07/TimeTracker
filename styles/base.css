@@ -239,6 +239,7 @@ dialog.sheet .error { color: var(--red); min-height: 1em; }
 }
 .tile.big { width: 64px; height: 64px; border-radius: 15px; font-size: 34px; }
 .tile.blue { background: linear-gradient(180deg, #2b9bff, #0a6cff); }
+.tile.green { background: linear-gradient(180deg, #4cd964, #28b446); }
 .tile.orange { background: linear-gradient(180deg, #ffa53b, #ff7a00); }
 .tile.grey { background: var(--fill); color: var(--text2); }
 

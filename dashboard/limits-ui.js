@@ -3,12 +3,13 @@
 // blocks/allowances (asking for the passcode when a change makes things LESS strict).
 
 import { el, flush } from '../lib/ui.js';
-import { getLimits, saveLimits, getBlocked, setBlocked, allKeys } from '../lib/storage.js';
+import { getLimits, saveLimits, getBlocked, setBlocked, allKeys, getTimers, saveTimers } from '../lib/storage.js';
 import { requirePasscode } from '../lib/dialog.js';
 import { DAY_PREFIX } from '../lib/record.js';
 
 export const appsTile = (big = false) => el('div', { class: `tile blue${big ? ' big' : ''}`, text: '✓', 'aria-hidden': 'true' });
 export const allowanceTile = (big = false) => el('div', { class: `tile orange${big ? ' big' : ''}`, text: '⌛', 'aria-hidden': 'true' });
+export const timerTile = (big = false) => el('div', { class: `tile green${big ? ' big' : ''}`, text: '⏱', 'aria-hidden': 'true' });
 export const othersTile = () => el('div', { class: 'tile grey', text: '•••', style: 'font-size:11px', 'aria-hidden': 'true' });
 
 /** iOS-style "− | +" pill. */
@@ -44,6 +45,29 @@ export async function setAllowance(kind, id, ms) {
   }
   await saveLimits(limits);
   await flush(); // the background worker rebuilds Chrome's rules right away
+  return true;
+}
+
+// ---- Timers ------------------------------------------------------------------
+
+/**
+ * Add, change or (with null) remove a site's timer: { ms, coolMs }.
+ * A longer timer, a shorter cool-down or removing it needs the passcode.
+ */
+export async function setTimer(domain, next) {
+  const timers = await getTimers();
+  const cur = timers[domain];
+  const looser = cur && (next == null || next.ms > cur.ms || next.coolMs < cur.coolMs);
+  if (looser) {
+    const pin = await requirePasscode(next == null
+      ? `Enter your passcode to remove the timer for ${domain}.`
+      : 'Enter your passcode to make this timer less strict.');
+    if (pin == null) return false;
+  }
+  if (next == null) delete timers[domain];
+  else timers[domain] = { ms: next.ms, coolMs: next.coolMs };
+  await saveTimers(timers);
+  await flush();
   return true;
 }
 

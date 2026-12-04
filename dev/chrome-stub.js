@@ -47,6 +47,16 @@ function fakeData() {
   }
   store.overrides = { 'leetcode.com': 'education' };
   store.blocked = ['x.com', 'reddit.com'];
+  const now = Date.now();
+  store.timers = {
+    'youtube.com': { ms: 20 * 60_000, coolMs: 30 * 60_000 },
+    'reddit.com': { ms: 10 * 60_000, coolMs: 60 * 60_000 },
+    'netflix.com': { ms: 45 * 60_000, coolMs: 15 * 60_000 },
+  };
+  store.timerState = {
+    'youtube.com': { ms: 20 * 60_000, endsAt: now + 12 * 60_000 },
+    'reddit.com': { ms: 10 * 60_000, endsAt: now - 5 * 60_000, coolUntil: now + 40 * 60_000 },
+  };
   store.limits = { sites: { 'youtube.com': 60 * 60_000, 'instagram.com': 40 * 60_000 }, cats: {}, others: null };
   return store;
 }
@@ -80,7 +90,7 @@ globalThis.chrome = {
       if (m) return `https://www.google.com/s2/favicons?sz=64&domain=${new URL(decodeURIComponent(m[1])).hostname}`;
       return new URL('../' + path.replace(/^\//, ''), location.href).href;
     },
-    sendMessage: async () => ({ ok: true }),
+    sendMessage: async (msg) => (msg && msg.type === 'alarmStatus' ? { ringing: true } : { ok: true }),
   },
   storage: {
     local: makeArea(fakeData()),

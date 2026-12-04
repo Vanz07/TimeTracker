@@ -291,3 +291,14 @@ h1 {
   display: grid;
   gap: 6px;
 }
+
+/* ---- Timers ---- */
+.timer-row { display: block; }
+.timer-head { display: flex; align-items: center; gap: 12px; }
+.timer-line { display: flex; align-items: center; gap: 12px; margin: 10px 0 0 46px; }
+.timer-line > .muted { width: 80px; }
+.timer-value { font-variant-numeric: tabular-nums; }
+.tile.add { background: var(--fill); color: var(--blue); font-size: 22px; }
+.link-text { color: var(--blue); }
+.note-line { color: var(--red); margin: 0 16px; min-height: 0; }
+.note-line:empty { display: none; }

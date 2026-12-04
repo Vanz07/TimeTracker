@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Screen Time",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "See where your browsing time goes. Lightweight and private: nothing leaves your computer.",
   "minimum_chrome_version": "120",
 
-  "permissions": ["tabs", "storage", "idle", "alarms", "favicon", "declarativeNetRequest"],
+  "permissions": ["tabs", "storage", "idle", "alarms", "favicon", "declarativeNetRequest", "offscreen"],
 
   "incognito": "spanning",
 

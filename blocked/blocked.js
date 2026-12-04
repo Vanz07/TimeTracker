@@ -1,5 +1,6 @@
 // Shown instead of a blocked site. The background worker sends tabs here with
-// ?kind=blocked|limit&site=instagram.com&target=site:instagram.com&url=<where you were going>
+// ?kind=blocked|limit|timer&site=instagram.com&target=site:instagram.com&url=<where you were going>
+// (timer pages also get &ms=<timer length>&until=<end of the cool-down>)
 //
 // The site itself is blocked by Chrome's declarativeNetRequest rules, so even
 // if this page is closed or reloaded, the site can't load. This page only
@@ -11,10 +12,11 @@ import { requirePasscode } from '../lib/dialog.js';
 import { categoryInfo, candidates } from '../lib/categories.js';
 import { inList } from '../lib/limits.js';
 import { dayKey } from '../lib/time.js';
+import { formatTimer } from '../lib/timers.js';
 
 const app = document.getElementById('app');
 const params = new URLSearchParams(location.search);
-const kind = params.get('kind') === 'limit' ? 'limit' : 'blocked';
+const kind = ['limit', 'timer'].includes(params.get('kind')) ? params.get('kind') : 'blocked';
 const site = params.get('site') || 'This website';
 const target = params.get('target') || '';
 const url = params.get('url') || '';
@@ -48,6 +50,12 @@ const hourglass = () => svg('0 0 100 100', 'limit', [
     fill: 'none', stroke: 'currentColor', 'stroke-width': 7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
   }],
   ['path', { d: 'M40 80c2-8 18-8 20 0z', fill: 'currentColor' }],
+]);
+
+// A stopwatch, for "Your 20 min timer has finished".
+const stopwatch = () => svg('0 0 100 100', 'blocked', [
+  ['circle', { cx: 50, cy: 56, r: 36, fill: 'none', stroke: 'currentColor', 'stroke-width': 8 }],
+  ['path', { d: 'M40 10h20M50 10v10M50 56V36M78 26l6-6', fill: 'none', stroke: 'currentColor', 'stroke-width': 8, 'stroke-linecap': 'round' }],
 ]);
 
 // ---- Actions ----
@@ -87,6 +95,19 @@ async function ignoreToday() {
   else note.textContent = (res && res.reason) || 'Something went wrong.';
 }
 
+async function stopAlarm(button) {
+  await chrome.runtime.sendMessage({ type: 'stopAlarm' });
+  button.remove();
+}
+
+async function endCooldown() {
+  const pin = await requirePasscode(`Enter your Screen Time passcode to open “${site}” before the cool-down ends.`);
+  if (pin == null) return;
+  const res = await chrome.runtime.sendMessage({ type: 'endCooldown', target, pin });
+  if (res && res.ok) goBack();
+  else note.textContent = (res && res.reason) || 'Something went wrong.';
+}
+
 function limitText() {
   if (target.startsWith('cat:')) return `You’ve reached your ${categoryInfo(target.slice(4)).name} limit.`;
   if (target === 'others') return 'You’ve reached your limit for All Others.';
@@ -108,6 +129,8 @@ async function render() {
     return;
   }
 
+  if (kind === 'timer') return renderTimer();
+
   document.title = 'Time Limit';
   const enforce = await getEnforce(dayKey(Date.now()));
   const usedOneMore = target in enforce.oneMore;
@@ -121,6 +144,36 @@ async function render() {
       usedOneMore ? null : el('button', { class: 'pill', type: 'button', text: 'One More Minute', onclick: oneMoreMinute }),
       el('button', { class: 'pill', type: 'button', text: 'Ignore Limit for Today', onclick: ignoreToday }),
       el('button', { class: 'text-btn', type: 'button', text: 'OK', onclick: closeTab })));
+}
+
+async function renderTimer() {
+  const ms = Number(params.get('ms')) || 0;
+  const until = Number(params.get('until')) || 0;
+  const title = ms ? `Your ${formatTimer(ms)} timer has finished` : 'Your timer has finished';
+  document.title = title;
+  const at = new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+  const message = el('p', { class: 'message', text: `“${site}” is available again at ${at}.` });
+  const stopBtn = el('button', { class: 'pill', type: 'button', text: 'Stop Alarm' });
+  stopBtn.onclick = () => stopAlarm(stopBtn);
+  const { ringing } = (await chrome.runtime.sendMessage({ type: 'alarmStatus' })) || {};
+  const actions = el('div', { class: 'bottom' },
+    note,
+    ringing ? stopBtn : null,
+    el('button', { class: 'pill', type: 'button', text: 'End Cool-down', onclick: endCooldown }),
+    el('button', { class: 'text-btn', type: 'button', text: 'OK', onclick: closeTab }));
+
+  app.replaceChildren(
+    el('div', { class: 'center' }, stopwatch(), el('h1', { text: title }), message),
+    actions);
+
+  // When the cool-down is over, the site works again: offer to go back to it.
+  const showOpen = () => {
+    message.textContent = `“${site}” is available again.`;
+    actions.replaceChildren(note, el('button', { class: 'pill', type: 'button', text: `Open ${site}`, onclick: goBack }));
+  };
+  if (until <= Date.now()) showOpen();
+  else setTimeout(showOpen, until - Date.now() + 1500); // + a moment for the rules to update
 }
 
 render();

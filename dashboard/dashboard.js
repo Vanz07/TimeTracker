@@ -5,14 +5,15 @@
 // render(). It's the same idea React uses, done by hand in ~350 lines.
 
 import { el, siteIcon, categoryIcon, segmented, flush, incognitoBanner, blockingBanner, openPage, COLORS } from '../lib/ui.js';
-import { getDays, getOverrides, setOverride, getBlocked, getLimits, getEnforce } from '../lib/storage.js';
+import { getDays, getOverrides, setOverride, getBlocked, getLimits, getEnforce, getTimers, getTimerState } from '../lib/storage.js';
 import { CATEGORIES, categoryInfo, categoryOf, candidates } from '../lib/categories.js';
 import {
   usageByTarget, allTargets, inList, targetOf, stepUp, stepDown, formatAllowance, remainingMs, DEFAULT_ALLOWANCE,
 } from '../lib/limits.js';
-import { appsTile, allowanceTile, stepper, setAllowance, blockSites, unblockSites } from './limits-ui.js';
+import { appsTile, allowanceTile, timerTile, stepper, setAllowance, blockSites, unblockSites } from './limits-ui.js';
 import { websitesView } from './views/websites.js';
 import { allowancesView, manageView } from './views/allowances.js';
+import { timersView } from './views/timers.js';
 import { summarizeDay, combine, ranked, segmentsFor, percentChange } from '../lib/aggregate.js';
 import { dayKey, addDays, dayRange, parseDayKey, weekStartKey, localeFirstDay, formatDuration, formatAxis } from '../lib/time.js';
 import { renderBars, timeScale, countScale, disposeCharts } from './charts.js';
@@ -79,6 +80,7 @@ function periodTitle() {
 //   #websites            Apps & Websites
 //   #allowances          Time Allowances
 //   #allowances/manage   Manage Categories
+//   #timers              Timers
 
 function route() {
   const h = decodeURIComponent(location.hash.slice(1));
@@ -86,10 +88,11 @@ function route() {
   if (h === 'websites') return { name: 'websites' };
   if (h === 'allowances') return { name: 'allowances' };
   if (h === 'allowances/manage') return { name: 'manage' };
+  if (h === 'timers') return { name: 'timers' };
   return { name: 'home' };
 }
 
-const PAGE_NAMES = { '': 'Screen Time', websites: 'Apps & Websites', allowances: 'Time Allowances' };
+const PAGE_NAMES = { '': 'Screen Time', websites: 'Apps & Websites', allowances: 'Time Allowances', timers: 'Timers' };
 let previousHash = '';
 window.addEventListener('hashchange', (e) => {
   previousHash = new URL(e.oldURL).hash.slice(1);
@@ -119,9 +122,9 @@ async function render() {
   const r = route();
   state.site = r.name === 'site' ? r.site : null;
 
-  const [records, todayRecords, overrides, banner, blocked, limits, enforce] = await Promise.all([
+  const [records, todayRecords, overrides, banner, blocked, limits, enforce, timers, timerState] = await Promise.all([
     getDays([...prevKeys, ...keys]), getDays([today()]), getOverrides(), incognitoBanner(),
-    getBlocked(), getLimits(), getEnforce(today()),
+    getBlocked(), getLimits(), getEnforce(today()), getTimers(), getTimerState(),
   ]);
   if (token !== renderToken) return; // a newer render started while we waited
 
@@ -136,11 +139,12 @@ async function render() {
   // Time used today per allowance (always all windows, like the real limits).
   const usage = usageByTarget(todayRecords[today()], limits, catOf);
 
-  const ctx = { keys, days, prevDays, catOf, overrides, banner, blocked, limits, enforce, usage };
+  const ctx = { keys, days, prevDays, catOf, overrides, banner, blocked, limits, enforce, usage, timers };
   const shared = { blocked, limits, usage, catOf, rerender: render };
   let page;
   if (r.name === 'websites') page = await websitesView({ ...shared, backLink: backLink('', 'Screen Time') });
   else if (r.name === 'allowances') page = allowancesView({ ...shared, backLink: backLink('', 'Screen Time') });
+  else if (r.name === 'timers') page = await timersView({ timers, timerState, rerender: render, backLink: backLink('', 'Screen Time') });
   else if (r.name === 'manage') page = await manageView({ ...shared, backLink: backLink('allowances', 'Time Allowances') });
   else if (r.name === 'site') page = siteView(ctx);
   else page = mainView(ctx);
@@ -346,6 +350,7 @@ function pickupsCard(ctx, stats) {
 function limitUsageCard(ctx) {
   const nBlocked = ctx.blocked.length;
   const nAllowances = allTargets(ctx.limits).length;
+  const nTimers = Object.keys(ctx.timers).length;
   const navRow = (icon, title, sub, hash) => el('div', { class: 'row clickable', onclick: () => { location.hash = hash; } },
     icon,
     el('div', { class: 'grow' },
@@ -358,7 +363,9 @@ function limitUsageCard(ctx) {
       navRow(appsTile(), 'Apps & Websites',
         nBlocked ? `${nBlocked} website${nBlocked === 1 ? '' : 's'} blocked` : 'Nothing blocked', 'websites'),
       navRow(allowanceTile(), 'Time Allowances',
-        nAllowances ? `${nAllowances} allowance${nAllowances === 1 ? '' : 's'}` : 'Off', 'allowances')),
+        nAllowances ? `${nAllowances} allowance${nAllowances === 1 ? '' : 's'}` : 'Off', 'allowances'),
+      navRow(timerTile(), 'Timers',
+        nTimers ? `${nTimers} timer${nTimers === 1 ? '' : 's'}` : 'Off', 'timers')),
   ];
 }
 
@@ -493,6 +500,11 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (!busy) render();
   }, 400);
 });
+
+// Keep the Timers page's "12 min left" current.
+setInterval(() => {
+  if (route().name === 'timers' && !document.querySelector('dialog[open]')) render();
+}, 30_000);
 
 // Roll over to the new day/week if the page stays open past midnight.
 let lastToday = today();
